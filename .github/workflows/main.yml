@@ -1,52 +1,27 @@
-name: RDP
+name: GitHub RDP (Tailscale)
 
 on:
   workflow_dispatch:
-  workflow_run:   # 🔄 Auto-restart when job finishes
-    workflows: ["RDP"]
-    types:
-      - completed
 
 jobs:
-  secure-rdp:
-    runs-on: windows-2022   # ✅ Windows 11 (Server 2022)
-    timeout-minutes: 360    # Max runtime ~6h (GitHub hard limit)
+  rdp:
+    runs-on: windows-latest
+    timeout-minutes: 360
 
     steps:
-      - name: Configure RDP
+      - name: Enable Remote Desktop
         run: |
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' `
-                           -Name "fDenyTSConnections" -Value 0 -Force
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
-                           -Name "UserAuthentication" -Value 0 -Force
-          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' `
-                           -Name "SecurityLayer" -Value 0 -Force
-
-          netsh advfirewall firewall delete rule name="RDP-Tailscale" > $null 2>&1
-          netsh advfirewall firewall add rule name="RDP-Tailscale" dir=in action=allow protocol=TCP localport=3389
-
-          Restart-Service -Name TermService -Force
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0 -Force
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
 
       - name: Create RDP User
         run: |
-          Add-Type -AssemblyName System.Security
-          $charSet = @{
-              Upper   = [char[]](65..90)
-              Lower   = [char[]](97..122)
-              Number  = [char[]](48..57)
-              Special = ([char[]](33..47) + [char[]](58..64) + [char[]](91..96) + [char[]](123..126))
-          }
-          $rawPassword = @()
-          $rawPassword += $charSet.Upper | Get-Random -Count 3
-          $rawPassword += $charSet.Lower | Get-Random -Count 3
-          $rawPassword += $charSet.Number | Get-Random -Count 3
-          $rawPassword += $charSet.Special | Get-Random -Count 3
-          $password = -join ($rawPassword | Sort-Object { Get-Random })
+          $password = "RdpPass123!"
           $securePass = ConvertTo-SecureString $password -AsPlainText -Force
-          New-LocalUser -Name "RDP" -Password $securePass -AccountNeverExpires
-          Add-LocalGroupMember -Group "Administrators" -Member "RDP"
-          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "RDP"
-
+          New-LocalUser -Name "rdpuser" -Password $securePass -AccountNeverExpires
+          Add-LocalGroupMember -Group "Administrators" -Member "rdpuser"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "rdpuser"
+          echo "RDP_USER=rdpuser" >> $env:GITHUB_ENV
           echo "RDP_PASS=$password" >> $env:GITHUB_ENV
 
       - name: Install Tailscale
@@ -55,26 +30,25 @@ jobs:
           $installerPath = "$env:TEMP\tailscale.msi"
           Invoke-WebRequest -Uri $tsUrl -OutFile $installerPath
           Start-Process msiexec.exe -ArgumentList "/i", "`"$installerPath`"", "/quiet", "/norestart" -Wait
-          Remove-Item $installerPath -Force
 
       - name: Connect Tailscale
         run: |
-          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=gh-win11-${{ github.run_id }}
+          & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=github-rdp-${{ github.run_id }}
+          Start-Sleep -Seconds 10
           $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
           echo "TAILSCALE_IP=$tsIP" >> $env:GITHUB_ENV
 
-      - name: Show RDP Info
+      - name: Show Connection Info
         run: |
-          Write-Host "`n========================="
-          Write-Host "✅ RDP Server is Ready!"
-          Write-Host "IP Address : $env:TAILSCALE_IP"
-          Write-Host "Username   : RDP"
-          Write-Host "Password   : $env:RDP_PASS"
-          Write-Host "=========================`n"
+          Write-Host "======================="
+          Write-Host "RDP User: $env:RDP_USER"
+          Write-Host "RDP Pass: $env:RDP_PASS"
+          Write-Host "Tailscale IP: $env:TAILSCALE_IP"
+          Write-Host "======================="
 
       - name: Keep Alive
         run: |
           while ($true) {
-            Write-Host "[$(Get-Date)] RDP Session Alive"
+            Write-Host "[$(Get-Date)] RDP still running..."
             Start-Sleep -Seconds 300
           }
