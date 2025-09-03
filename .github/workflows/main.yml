@@ -1,11 +1,11 @@
-name: GitHub RDP (Tailscale)
+name: GitHub RDP (Windows 11 + Tailscale)
 
 on:
   workflow_dispatch:
 
 jobs:
   rdp:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 360
 
     steps:
@@ -34,6 +34,25 @@ jobs:
       - name: Connect Tailscale
         run: |
           & "$env:ProgramFiles\Tailscale\tailscale.exe" up --authkey=${{ secrets.TAILSCALE_AUTH_KEY }} --hostname=github-rdp-${{ github.run_id }}
+          Start-Sleep -Seconds 10
+          $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
+          echo "TAILSCALE_IP=$tsIP" >> $env:GITHUB_ENV
+
+      - name: Show Connection Info
+        run: |
+          Write-Host "======================="
+          Write-Host "Windows 11 RDP Active"
+          Write-Host "RDP User: $env:RDP_USER"
+          Write-Host "RDP Pass: $env:RDP_PASS"
+          Write-Host "Tailscale IP: $env:TAILSCALE_IP"
+          Write-Host "======================="
+
+      - name: Keep Alive
+        run: |
+          while ($true) {
+            Write-Host "[$(Get-Date)] RDP still running..."
+            Start-Sleep -Seconds 300
+          }
           Start-Sleep -Seconds 10
           $tsIP = & "$env:ProgramFiles\Tailscale\tailscale.exe" ip -4
           echo "TAILSCALE_IP=$tsIP" >> $env:GITHUB_ENV
